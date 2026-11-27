@@ -21,11 +21,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import torcherino.api.Tier;
 import torcherino.api.TierSupplier;
 import torcherino.api.TorcherinoAPI;
+import torcherino.compat.GTCEuCompat;
 import torcherino.config.Config;
 import torcherino.platform.NetworkUtils;
 
 public class TorcherinoBlockEntity extends BlockEntity implements Nameable, TierSupplier {
-    private static final Class<?> GTCEU_MACHINE_BLOCK_ENTITY = loadClass("com.gregtechceu.gtceu.api.blockentity.MetaMachineBlockEntity");
     public static int randomTicks;
     private Component customName;
     private int xRange, yRange, zRange, speed, redstoneMode;
@@ -117,42 +117,12 @@ public class TorcherinoBlockEntity extends BlockEntity implements Nameable, Tier
         }
     }
 
-    /** Advances GTCEu recipes without running another machine tick (and therefore without extra EU input). */
+    /**
+     * Advance GTCEu machines without ticking the whole machine, which would consume EU again.
+     * The GTCEu-specific logic lives in {@link GTCEuCompat} so it stays optional at runtime.
+     */
     private static boolean tickGtceuRecipe(BlockEntity blockEntity) {
-        if (GTCEU_MACHINE_BLOCK_ENTITY == null || !GTCEU_MACHINE_BLOCK_ENTITY.isInstance(blockEntity)) {
-            return false;
-        }
-        try {
-            Object machine = GTCEU_MACHINE_BLOCK_ENTITY.getMethod("getMetaMachine").invoke(blockEntity);
-            Object recipeLogic = machine.getClass().getMethod("getRecipeLogic").invoke(machine);
-            if (recipeLogic == null) {
-                return false;
-            }
-            if (!(boolean) recipeLogic.getClass().getMethod("isWorking").invoke(recipeLogic)) {
-                return true;
-            }
-            int progress = (int) recipeLogic.getClass().getMethod("getProgress").invoke(recipeLogic);
-            int maxProgress = (int) recipeLogic.getClass().getMethod("getMaxProgress").invoke(recipeLogic);
-            if (maxProgress <= 0 || progress >= maxProgress) {
-                recipeLogic.getClass().getMethod("onRecipeFinish").invoke(recipeLogic);
-            } else {
-                recipeLogic.getClass().getMethod("setProgress", int.class).invoke(recipeLogic, progress + 1);
-                if (progress + 1 >= maxProgress) {
-                    recipeLogic.getClass().getMethod("onRecipeFinish").invoke(recipeLogic);
-                }
-            }
-            return true;
-        } catch (ReflectiveOperationException | ClassCastException ignored) {
-            return false;
-        }
-    }
-
-    private static Class<?> loadClass(String name) {
-        try {
-            return Class.forName(name);
-        } catch (ClassNotFoundException ignored) {
-            return null;
-        }
+        return GTCEuCompat.tick(blockEntity);
     }
 
     public boolean readClientData(int xRange, int zRange, int yRange, int speed, int redstoneMode) {

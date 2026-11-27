@@ -102,4 +102,8 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
 }
 
-apply from: "https://moddingtutorials.org/publish.gradle"
+// Publishing helper downloads a remote script on every configuration; keep it opt-in so local
+// builds do not depend on network access.
+if (project.hasProperty('publish_enabled') && project.findProperty('publish_enabled').toBoolean()) {
+    apply from: "https://moddingtutorials.org/publish.gradle"
+}
