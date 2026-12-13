@@ -1,0 +1,6 @@
+{
+  "parent": "block/torch",
+  "textures": {
+    "torch": "torcherino:blocks/directed_torcherino"
+  }
+}

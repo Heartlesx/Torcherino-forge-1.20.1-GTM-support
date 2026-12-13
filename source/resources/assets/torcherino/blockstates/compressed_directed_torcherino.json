@@ -1,0 +1,22 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "torcherino:compressed_directed_torcherino"
+    },
+    "facing=east": {
+      "model": "torcherino:compressed_directed_torcherino_wall"
+    },
+    "facing=south": {
+      "model": "torcherino:compressed_directed_torcherino_wall",
+      "y": 90
+    },
+    "facing=west": {
+      "model": "torcherino:compressed_directed_torcherino_wall",
+      "y": 180
+    },
+    "facing=north": {
+      "model": "torcherino:compressed_directed_torcherino_wall",
+      "y": 270
+    }
+  }
+}

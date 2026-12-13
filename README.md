@@ -6,6 +6,12 @@
 - 原版加速火把：额外 tick 会让机器以 ×(1+速度) 的倍率消耗 EU，电网瞬间被抽干（跳电）
 - 本版本：加工机器 EU 消耗保持 1x，发电机燃料消耗保持 1x，真正做到"只加速、不多耗"
 
+## 8.0.0 新增定向加速
+
+**[定向火把使用说明（1.12.2 与 1.20.1）](DIRECTED.md)** · [1.20.1 分支](https://github.com/Heartlesx/Torcherino-forge-1.20.1-GTM-support/tree/main)
+
+三档定向火把只加速你提交的坐标。旧火把保持原样，不会自动转换。下方范围设置说明针对普通火把。
+
 ## 特性
 
 ### 1. GTCE 兼容（不额外耗电）
@@ -31,73 +37,33 @@
   `rangeLimitXZ`（默认 4 → 9x3x9）、`rangeLimitY`（默认 1 → 3 层）；服务端按同一上限校验客户端提交
 - 注意：速度档入口从 `Shift+右键` 移到界面里；"停止"仍可用速度档 0
 
-## 安装
+## 安装 8.0.0
 
-1. Minecraft 1.12.2 + Forge（14.23.5.2860 测试通过）
-2. 把 `dist/Torcherino-1.12.2-7.6-gt1-gtce-no-extra-eu-GT特供.jar` 放进 `mods/`
-3. 替换原版加速火把（两者 modid 相同，不能共存）
+使用 Minecraft 1.12.2 + Forge 14.23.5.2860。先备份世界并退出游戏，将旧版 Torcherino 的 `.jar` 改为 `.jar.disabled`，再把构建得到的 `Torcherino-1.12.2-8.0.0-directed-GT特供.jar` 放入 `mods/`。联机时客户端和服务端使用同一版本。
 
-## 构建
+**此分支的 `dist/` 中 7.6-gt1 是历史验收基准，不含定向功能。** `patch/` 仅供旧版回退参考。8.0.0 的源码、资源、离线测试和构建脚本位于 [source/](source/)。
 
-本项目不包含原版 mod 文件与编译依赖（版权/体积原因），构建前需要自己准备：
+## 从源码构建
 
-1. 原版 `torcherino-7.6.jar` 放到仓库根目录（与 `patch/` 同级）
-2. `libs/` 目录放入以下编译依赖：
-   - `forge-1.12.2-14.23.5.2860-srg.jar`（**SRG 命名**的 MC+Forge jar，可在 ForgeGradle 的
-     `minecraft_user_repo` 或 Gradle 缓存里找到）
-   - `netty-buffer-4.1.82.Final.jar`、`netty-common-4.1.82.Final.jar`
-   - `guava-21.0.jar`
-   - `lwjgl-2.9.4-nightly-20150209.jar`（GL11 立即模式绘制用）
+Windows PowerShell 5.1，JDK 17（`JAVA_HOME` 指向 JDK 根目录），Python 3.9+（命令 `python`）。在仓库根目录新建 `libs/`，自行准备以下依赖：
 
-目录结构：
+- `forge-1.12.2-14.23.5.2860-srg.jar`（含 Minecraft 和 Forge 的 SRG 映射类，不是安装器）
+- `netty-buffer-4.1.82.Final.jar`、`netty-common-4.1.82.Final.jar`
+- `guava-21.0.jar`、`lwjgl-2.9.4-nightly-20150209.jar`、`gson-2.8.0.jar`、`log4j-api-2.8.1.jar`
 
-```
-torcherino-7.6.jar
-libs/                （上面这些 jar）
-patch/
-  build.ps1
-  stub/  src/  tools/  test/  resources/
-```
-
-然后执行（需要 JDK 17，路径在 `patch/build.ps1` 顶部可改）：
+在仓库根目录执行：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File patch/build.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\source\build.ps1
 ```
 
-脚本流程：编译 hook → 编译 Patcher → 给原版 jar 打字节码补丁（规则表 + 命中数断言）→ 注入资源 →
-校验必需类是否都在 jar 内 → 从**最终 jar** 运行两套离线测试（GTCE 兼容 50 项 + 范围 28 项）；
-产物输出到 `out/Torcherino-1.12.2-7.6-gt1-gtce-no-extra-eu-GT特供.jar`。
-
-## 原理
-
-原版 `torcherino-7.6.jar` 无公开源码，本项目采用「反编译分析 + 同形调用替换 + 注入层」方案。
-`patch/tools/Patcher.java` 里维护一张**规则表**（`owner+name+desc` → hook 静态方法），每条规则断言命中数，
-命中数不符直接构建失败；所有替换都是**同形**的（实例调用的接收者变成静态方法的第一个参数，参数与返回值不变），
-因此不需要重算 max stack / stackmap frames。
-
-| 规则 | 被替换的调用 | 钩子 | 作用 |
-|---|---|---|---|
-| gtce-tile-update | `ITickable.func_73660_a()` | `GTCECompat.tickTile` | GTCE 机器加速但不额外耗电（耗能机器只推进进度 / 发电机 boost+flush / 流体钻机退还额外耗电） |
-| torch-bounds | `TileTorcherino.updateCachedModeIfNeeded()` | `RangeHooks.updateBounds` | 每 tick 扫描边界：有记录用记录（三轴独立），无记录走原版 |
-| torch-changemode | `TileTorcherino.changeMode(boolean)` | `RangeHooks.changeMode` | 普通右键开界面 / 潜行右键显示范围 |
-| torch-describe | `TileTorcherino.getDescription()` | `RangeHooks.describe` | 动作条显示真实形状与折算后的速度 |
-| packets-init | `PacketHandler.preInit()` | `RangeHooks.initPackets` | 复用原通道注册 id 1/2 两个包 + 读范围上限配置 |
-| player-capture | `PlayerInteractEvent$RightClickBlock.getEntityPlayer()` | `RangeHooks.capturePlayer` | 原方法栈上没有玩家对象，在这里捕获 |
-| client-hooks-init | `KeyHandler.preInit()` | `RangeClientHooks.init` | 注册世界内范围方框的渲染监听（客户端专属类，服务端不加载） |
-
-- 数据：`RangeValues`（范围/速度模型 + 边界计算）、`RangeStore`（`WorldSavedData` 独立存档，键 = 坐标）
-- 网络：`RangeUpdateMessage`（C2S 提交，服务端按上限校验并落盘）、`RangeScreenMessage`（S2C：开界面 / 显示 / 回显）
-- 客户端：`RangeScreen`（原版风格界面）、`RangeRenderer`（`RenderWorldLastEvent` + GL11 画框与半透明面）、
-  `RangeClient`（由包处理器反射调用，并把界面操作调度回客户端主线程）
-
-诊断日志前缀：`[Torcherino-GTCE]`（兼容层接管/回退原因）、`[Torcherino-Range]`（范围功能异常）。
+`javac --release 8` 编译完整源码，不再注入字节码。脚本运行 GTCE、范围、旧档和定向测试，再用 `dist/` 中原有的 7.6-gt1 包验证兼容性。看到 `BUILD OK` 后在 `out/` 取包。离线检查不替代游戏实测。
 
 ## 已验证环境
 
 - GT Lite 整合包（gtlitecore 用 Mixin 覆盖了发电机逻辑，已兼容）
 - GTCE `gregtech-1.12.2-master-#2901`
-- 离线测试：78 项全过（GTCE 兼容 50 + 范围 28）
+- 离线测试：GTCE 兼容 50 项、范围 30 项、旧档读写、定向坐标与网络分片
 
 ## 已知限制
 
@@ -109,9 +75,9 @@ powershell -ExecutionPolicy Bypass -File patch/build.ps1
 
 - 本项目是 Torcherino 的修改版（GTCE 特供），由 **Extra_RawStyle** 维护，基于 Moze_Intel、sci4me、NinjaPhenix1 的原版。
 - 原版与修改版均按 GNU Lesser General Public License v3（LGPL-3.0）发布，许可证全文见 `LICENSE`。
-- 分发本 jar 时须同时提供本仓库源码（`patch/` 目录及构建脚本），并保留原作者署名。
+- 分发本 jar 时须同时提供本仓库源码（`source/` 目录及构建脚本），并保留原作者署名。
 
 ## 致谢
 
 - 原版 Torcherino 作者：Moze_Intel、sci4me、NinjaPhenix1
-- 本项目仅对原版 jar 做字节码补丁，不重新分发原版文件
+- 8.0.0 基于原版 7.6 的反编译源码及本项目的 GTCE、范围与定向功能修改。

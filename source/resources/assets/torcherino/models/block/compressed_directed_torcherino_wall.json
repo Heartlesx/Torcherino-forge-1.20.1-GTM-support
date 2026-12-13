@@ -1,0 +1,6 @@
+{
+  "parent": "block/torch_wall",
+  "textures": {
+    "torch": "torcherino:blocks/compressed_directed_torcherino"
+  }
+}
