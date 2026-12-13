@@ -162,6 +162,10 @@ public class Patcher {
                 Opcodes.INVOKEVIRTUAL, "net/minecraftforge/event/entity/player/PlayerInteractEvent$RightClickBlock",
                 "getEntityPlayer", "()Lnet/minecraft/entity/player/EntityPlayer;",
                 "com/sci/torcherino/RangeHooks", "capturePlayer", 1));
+        // 范围功能：放置 / 邻居更新时同步红石充能状态（BlockTorcherino、BlockLanterino 各 2 处）
+        rules.add(new Rule("torch-powered",
+                Opcodes.INVOKEVIRTUAL, "com/sci/torcherino/blocks/tiles/TileTorcherino", "setPoweredByRedstone", "(Z)V",
+                "com/sci/torcherino/RangeHooks", "onPowered", 4));
         // 二期：世界内绿色方框（客户端专属注入点，服务端不会加载这个类）
         rules.add(new Rule("client-hooks-init",
                 Opcodes.INVOKESTATIC, "com/sci/torcherino/network/KeyHandler", "preInit", "()V",

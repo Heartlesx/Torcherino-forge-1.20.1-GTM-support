@@ -10,7 +10,7 @@ public class RangeValuesTest {
 
     public static void main(String[] args) {
         testLegacyMappingKeepsOriginalShape();
-        testLegacyStoppedUsesStandardShape();
+        testLegacyStoppedUsesMinimumShape();
         testClampRespectsLimits();
         testSizesAndShapeText();
         testDescribeText();
@@ -26,10 +26,16 @@ public class RangeValuesTest {
         check("legacy mode 1 speed 4 -> active", RangeValues.fromLegacy(1, 4).active());
     }
 
-    private static void testLegacyStoppedUsesStandardShape() {
+    private static void testLegacyStoppedUsesMinimumShape() {
         RangeValues stopped = RangeValues.fromLegacy(0, 0);
-        check("legacy stopped -> standard 9x3x9", "9x3x9".equals(stopped.shape()));
+        check("legacy stopped -> minimum 1x1x1", "1x1x1".equals(stopped.shape()));
         check("legacy stopped -> not active", !stopped.active());
+        RangeValues bounds = RangeValues.fromLegacy(0, 0);
+        check("legacy stopped bounds cover only the torch",
+                bounds.boundsAt(5, 64, -7).xMin == 5 && bounds.boundsAt(5, 64, -7).xMax == 5
+                        && bounds.boundsAt(5, 64, -7).yMin == 64 && bounds.boundsAt(5, 64, -7).yMax == 64
+                        && bounds.boundsAt(5, 64, -7).zMin == -7 && bounds.boundsAt(5, 64, -7).zMax == -7);
+        check("legacy stopped keeps speed tier", RangeValues.fromLegacy(0, 3).speed() == 3);
     }
 
     private static void testClampRespectsLimits() {

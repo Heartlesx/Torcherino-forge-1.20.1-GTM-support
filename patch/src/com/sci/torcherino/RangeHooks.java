@@ -27,6 +27,7 @@ import net.minecraftforge.fml.relauncher.Side;
  * 3) changeMode      替代 TileTorcherino.changeMode(boolean)
  * 4) describe        替代 TileTorcherino.getDescription()
  * 5) initPackets     替代 PacketHandler.preInit()
+ * 6) onPowered       替代 TileTorcherino.setPoweredByRedstone(boolean)（放置 / 邻居更新，顺手作废旧记录）
  *
  * 旧存档火把（RangeStore 里没有记录）一律回退到原版行为，因此升级不会让已有火把失效。
  */
@@ -93,6 +94,18 @@ public final class RangeHooks {
                 modifier ? RangeScreenMessage.ACTION_SHOW : RangeScreenMessage.ACTION_OPEN);
     }
 
+    /**
+     * 注入点 6：原版在"方块放下 / 邻居更新"时同步红石充能状态。
+     * 这里在转发之前先按"拆掉即忘"作废该坐标的旧记录（只对刚放上来、还没设置过的火把生效）。
+     */
+    public static void onPowered(TileTorcherino torch, boolean powered) {
+        World world = torch.func_145831_w();
+        if (world != null && !world.field_72995_K) {
+            forgetStaleRecord(world, torch, torch.func_174877_v());
+        }
+        torch.setPoweredByRedstone(powered);
+    }
+
     /** 注入点 4：动作条文本。有记录显示真实形状，没记录沿用原版文本。 */
     public static TextComponentString describe(TileTorcherino torch) {
         World world = torch.func_145831_w();
@@ -153,11 +166,23 @@ public final class RangeHooks {
     }
 
     private static RangeValues currentValues(World world, TileTorcherino torch) {
-        RangeValues stored = RangeStore.get(world, torch.func_174877_v());
+        BlockPos pos = torch.func_174877_v();
+        forgetStaleRecord(world, torch, pos); // 放置后还没设置过的火把：不继承坐标上的旧记录
+        RangeValues stored = RangeStore.get(world, pos);
         if (stored != null) {
             return stored;
         }
         return RangeValues.fromLegacy(readByte(FIELD_MODE, torch), readByte(FIELD_SPEED, torch));
+    }
+
+    /**
+     * 拆掉即忘的判定：mode/speed 全是 0 只可能是"刚放上来、还没设置过"的火把
+     * （设置过的火把 mode 必为 1..4），此时坐标上的记录属于已拆掉的上一台，作废。
+     */
+    private static void forgetStaleRecord(World world, TileTorcherino torch, BlockPos pos) {
+        if (readByte(FIELD_MODE, torch) == 0 && readByte(FIELD_SPEED, torch) == 0) {
+            RangeStore.remove(world, pos);
+        }
     }
 
     /** 火把变体决定倍率（×1/×9/×81），文本里的百分比要按变体折算。 */

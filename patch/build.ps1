@@ -9,7 +9,8 @@ $javac = 'G:\java17\bin\javac.exe'
 $java = 'G:\java17\bin\java.exe'
 $asm = 'G:\MC\PCL\.minecraft\libraries\org\ow2\asm\asm\9.6\asm-9.6.jar'
 # suffix = "GT" + U+7279 + U+4F9B  (Chinese suffix meaning "GT edition")
-$outJar = Join-Path $root ('out\Torcherino-1.12.2-7.6-gtce-GT' + [char]0x7279 + [char]0x4F9B + '.jar')
+# 产物输出到 out/，文件名带版本标签，重建不会覆盖上一版
+$outJar = Join-Path $root ('out\Torcherino-1.12.2-7.6-gt1-gtce-no-extra-eu-GT' + [char]0x7279 + [char]0x4F9B + '.jar')
 
 Remove-Item -Recurse -Force $build -ErrorAction SilentlyContinue
 $stubOut = Join-Path $build 'stub'

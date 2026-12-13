@@ -26,6 +26,7 @@
 - 原版做不到的形状现在可以设：例如 `9x1x5`、`5x3x7`（原版 X/Z 恒为正方形、Y 恒 3 层）
 - 只有**被调整过**的火把才写独立存档数据（`WorldSavedData`，每维度一份）；
   未调整过的旧存档火把完全走原版逻辑 → 升级不影响已有存档，装回旧 jar 也不会读到异常值
+- 新放置或切到停止档的火把，界面初值取最小形状 1x1x1；重新放置会作废该坐标的旧设置（拆掉即忘）
 - 上限默认 = 原版上限，可在 `config/sci4me/Torcherino.cfg` 的 `[ranges]` 放开：
   `rangeLimitXZ`（默认 4 → 9x3x9）、`rangeLimitY`（默认 1 → 3 层）；服务端按同一上限校验客户端提交
 - 注意：速度档入口从 `Shift+右键` 移到界面里；"停止"仍可用速度档 0
@@ -33,7 +34,7 @@
 ## 安装
 
 1. Minecraft 1.12.2 + Forge（14.23.5.2860 测试通过）
-2. 把 `dist/Torcherino-1.12.2-7.6-gtce-no-extra-eu-GT特供.jar` 放进 `mods/`
+2. 把 `dist/Torcherino-1.12.2-7.6-gt1-gtce-no-extra-eu-GT特供.jar` 放进 `mods/`
 3. 替换原版加速火把（两者 modid 相同，不能共存）
 
 ## 构建
@@ -66,7 +67,7 @@ powershell -ExecutionPolicy Bypass -File patch/build.ps1
 
 脚本流程：编译 hook → 编译 Patcher → 给原版 jar 打字节码补丁（规则表 + 命中数断言）→ 注入资源 →
 校验必需类是否都在 jar 内 → 从**最终 jar** 运行两套离线测试（GTCE 兼容 50 项 + 范围 28 项）；
-产物输出到 `out/Torcherino-1.12.2-7.6-gtce-GT特供.jar`。
+产物输出到 `out/Torcherino-1.12.2-7.6-gt1-gtce-no-extra-eu-GT特供.jar`。
 
 ## 原理
 
@@ -103,6 +104,12 @@ powershell -ExecutionPolicy Bypass -File patch/build.ps1
 - 设置界面目前是原版控件风格（未做美化）
 - 范围方框的线宽依赖显卡驱动（部分驱动会强制成 1px）；颜色与显示时长目前写死
 - 速度档只能在界面里调（不再占用 Shift+右键）
+
+## 修改声明与协议
+
+- 本项目是 Torcherino 的修改版（GTCE 特供），由 **Extra_RawStyle** 维护，基于 Moze_Intel、sci4me、NinjaPhenix1 的原版。
+- 原版与修改版均按 GNU Lesser General Public License v3（LGPL-3.0）发布，许可证全文见 `LICENSE`。
+- 分发本 jar 时须同时提供本仓库源码（`patch/` 目录及构建脚本），并保留原作者署名。
 
 ## 致谢
 

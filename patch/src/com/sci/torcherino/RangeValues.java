@@ -27,10 +27,14 @@ public final class RangeValues {
 
     /**
      * 旧存档火把（只有 mode/speed）的等价设置。
-     * mode==0 表示停止，此时范围不参与运算，界面初值取原版最大标准形状 9x3x9。
+     * mode>0 沿用原版形状（正方形 × 3 层）；mode==0（新火把 / 旧存档循环到 Stopped）
+     * 取模型最小档 1x1x1 —— 这类火把没有生效中的范围，界面初值给最小而不是原版硬上限。
      */
     public static RangeValues fromLegacy(int mode, int speed) {
-        int range = mode <= 0 ? LIMIT_XZ : Math.min(mode, LIMIT_XZ);
+        if (mode <= 0) {
+            return new RangeValues(0, 0, 0, clamp(speed, 0, LIMIT_SPEED));
+        }
+        int range = Math.min(mode, LIMIT_XZ);
         return new RangeValues(range, range, LIMIT_Y, clamp(speed, 0, LIMIT_SPEED));
     }
 

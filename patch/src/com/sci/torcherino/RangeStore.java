@@ -51,6 +51,17 @@ public final class RangeStore extends WorldSavedData {
         store.func_76185_a(); // markDirty：让存档在下次保存时落盘
     }
 
+    /** 拆掉即忘：作废该坐标的设置（新火把落下来时调用）。 */
+    public static void remove(World world, BlockPos pos) {
+        RangeStore store = load(world, false);
+        if (store == null) {
+            return;
+        }
+        if (store.values.remove(Long.valueOf(pos.func_177986_g())) != null) {
+            store.func_76185_a(); // markDirty
+        }
+    }
+
     private static RangeStore load(World world, boolean create) {
         MapStorage storage = world.func_175693_T();
         RangeStore store = (RangeStore) storage.func_75742_a(RangeStore.class, NAME);
