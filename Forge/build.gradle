@@ -2,7 +2,7 @@ plugins {
     id 'idea'
     id 'eclipse'
     id 'maven-publish'
-    id 'net.minecraftforge.gradle' version '6.0.11'
+    id 'net.minecraftforge.gradle' version '6.0.54'
 }
 
 minecraft {
@@ -25,7 +25,6 @@ minecraft {
             mods {
                 modClientRun {
                     source sourceSets.main
-                    source project(":Common").sourceSets.main
                 }
             }
         }
@@ -39,7 +38,6 @@ minecraft {
             mods {
                 modServerRun {
                     source sourceSets.main
-                    source project(":Common").sourceSets.main
                 }
             }
         }
@@ -54,7 +52,6 @@ minecraft {
             mods {
                 modDataRun {
                     source sourceSets.main
-                    source project(":Common").sourceSets.main
                 }
             }
         }
@@ -63,20 +60,24 @@ minecraft {
 
 sourceSets.main.resources.srcDir 'src/generated/resources'
 
+// Shared sources live in Common/ but are compiled into this jar directly; the Common
+// project itself is not part of the build (it would need a merged Minecraft jar).
+def commonSources = file('../Common/src/main/java')
+def commonResources = file('../Common/src/main/resources')
+
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
-    compileOnly project(":Common")
 }
 
 
 archivesBaseName = "${mod_name}-forge-${minecraft_version}"
 
 tasks.withType(JavaCompile) {
-    source(project(":Common").sourceSets.main.allSource)
+    source(commonSources)
 }
 
 processResources {
-    from project(":Common").sourceSets.main.resources
+    from commonResources
 }
 
 

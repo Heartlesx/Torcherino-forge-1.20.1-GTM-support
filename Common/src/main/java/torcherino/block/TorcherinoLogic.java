@@ -19,13 +19,20 @@ import net.minecraft.world.phys.BlockHitResult;
 import torcherino.TorcherinoImpl;
 import torcherino.api.TierSupplier;
 import torcherino.block.entity.TorcherinoBlockEntity;
+import torcherino.client.RangeDisplay;
 import torcherino.config.Config;
 
 import java.util.function.Consumer;
 
 public final class TorcherinoLogic {
     public static InteractionResult onUse(BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        if (world.isClientSide || hand == InteractionHand.OFF_HAND) {
+        if (world.isClientSide) {
+            if (hand != InteractionHand.OFF_HAND && player.isShiftKeyDown()) {
+                RangeDisplay.show(player, world.getBlockEntity(pos));
+            }
+            return InteractionResult.SUCCESS;
+        }
+        if (hand == InteractionHand.OFF_HAND || player.isShiftKeyDown()) {
             return InteractionResult.SUCCESS;
         }
         if (world.getBlockEntity(pos) instanceof TorcherinoBlockEntity blockEntity) {

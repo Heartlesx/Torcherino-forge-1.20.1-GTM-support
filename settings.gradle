@@ -13,4 +13,8 @@ pluginManagement {
 }
 
 rootProject.name = 'Torcherino'
-include("Common", "Fabric", "Forge")
+// Common's sources are compiled straight into Forge (see Forge/build.gradle), so the
+// Common project is not built on its own: that avoids VanillaGradle pulling a merged
+// Minecraft jar (net.minecraft:joined -> mergetool -> asm) for no benefit.
+// Fabric is not part of this build either.
+include("Forge")

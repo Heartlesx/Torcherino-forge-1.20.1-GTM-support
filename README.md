@@ -1,1 +1,104 @@
-支持加速GTM机器但是不会跳电，ATM9 最新版 Monifactory 最新版 Sky Of Grind最新版都可用
+# Torcherino — GregTech 特供版（Forge 1.20.1）
+
+[Torcherino](https://github.com/LukeGrahamLandry/Torcherino) 的非官方修改版，由 **Extra_RawStyle** 维护。
+可以加速 GregTech 机器（GTCEu / GregTech Modern），但**不会**因为额外 tick 让机器额外耗电，避免电网被抽干。
+
+> **非官方版本（unofficial fork）**：本仓库与原作者无隶属关系，也未经其背书。
+> 本项目按 **GNU Lesser General Public License v3（LGPL-3.0）** 发布，许可证全文见 [LICENSE](LICENSE)。
+> 原作者的版权与许可证声明全部保留。
+
+## 修改声明
+
+| 项目 | 内容 |
+|---|---|
+| 修改者 | Extra_RawStyle |
+| 基于 | [LukeGrahamLandry/Torcherino](https://github.com/LukeGrahamLandry/Torcherino) 1.20.1 分支 |
+| 首次修改 | 2026-08-11 |
+| 最近更新 | 2026-12-13（v20.2.2） |
+
+主要改动：
+
+1. **GT 兼容层**（`torcherino/compat/GTCEuCompat.java`）：加速 GT 机器时只推进配方进度，EU 消耗保持 1x；发电机燃料消耗保持 1x；流体钻机退还额外 EU。
+2. **范围自定义**（20.1.x）：设置界面可独立调整速度与 X / Z / Y 范围；潜行右键显示范围框 5 秒。
+3. **定向加速**（20.2.x）：新增三档定向火把与「加速目标选择工具」，只加速手动选中的方块。
+
+完整改动见本仓库的提交记录。
+
+## 功能
+
+### GT 兼容（可选）
+
+| 对象 | 行为 |
+|---|---|
+| GT 加工机器（耗电） | 配方进度按速度倍率推进，EU 消耗保持 1x |
+| GT 发电机 | 燃料消耗保持 1x，发电按速度倍率提升 |
+| 大型流体钻机 | 保留自身行为，额外 tick 多扣的 EU 退还 → 净消耗 1x |
+| 锅炉 / 研究站等自定义逻辑机器 | 保持原版加速行为（完整 tick 加速） |
+| 非 GT 方块 | 不受影响 |
+| 未安装 GTCEu / GTM | 完全退回原版行为（软依赖） |
+
+### 加速火把
+
+- 三档：加速火把、压缩加速火把、二重压缩加速火把，沿用原版配方
+- 右键打开设置界面：速度、X / Z / Y 范围、红石模式
+- 潜行右键：显示当前范围框，5 秒后消失
+
+### 定向加速火把
+
+- 三档：定向 / 压缩定向 / 二重压缩定向，速度上限 400% / 3600% / 32400%
+- 只加速选中的方块，同维度、每轴半径 64 格
+- 初始速度 0%，用「加速目标选择工具」绑定目标
+- 选择工具：潜行右键单选；批量键（默认左 Ctrl）一次最多选 64 个六面相邻、同种方块
+- 管理界面：查看 / 搜索 / 翻页 / 移除 / 清空
+- 定向火把与选择工具**无配方**，仅创造模式获取
+
+## 安装
+
+1. Minecraft 1.20.1 + Forge 47.x
+2. 把 `dist/Torcherino-forge-1.20.1-20.2.2-directed-GT特供.jar` 放进 `mods/`
+3. **不要**和原版 Torcherino 同时安装（modid 相同，均为 `torcherino`）
+4. GTCEu / GTM 为可选依赖；客户端与服务端都要安装本模组
+
+## 下载
+
+见 [`dist/`](dist/) 目录。
+
+## 构建
+
+需要 JDK 17：
+
+```bash
+./gradlew :Forge:build
+```
+
+产物在 `Forge/build/libs/`。
+
+## 配置
+
+Edit `minecraft/config/sci4me/Torcherino.cfg`. Defaults will be generated on first load. Settings are applied to all worlds.
+Settings should be the same on the client and server as they are not synced.
+
+- `random_tick_rate` (int): additional multiplier on random block tick rate caused by torcherinos
+- `log_placement` (bool): whether to log when torcherinos are placed in the world. useful for server admins tracking down lag
+- `blacklisted_blocks` (list): identifiers of blocks that should not be sped up
+- `blacklisted_blockentities` (list): identifiers of block entities that should not be sped up
+- `online_mode` (string): When set to ONLINE, Torcherinos only run its owner is currently online. If set to RESTART then Torcherinos will run for anyone who has logged in since the server started. Any value allows them to run whenever their chunk is loaded.
+- `tiers` (list): additional tiers of torcherino to register.
+
+## 环境
+
+- 在 ATM9、Monifactory、Sky of Grind 上实测可用
+- GT 兼容层在 GTCEu / GregTech Modern 7.4.1 上验证
+
+## 已知限制
+
+- 只维护 Forge；仓库里的 Fabric 模块保留，但**不含 GT 兼容**（GTCEu / GTM 只有 Forge 版）
+- 定向火把的目标列表保存在方块实体中，火把被挖掉后不保留
+- 新界面沿用 Minecraft 原版控件风格，未做美化
+
+## 协议与致谢
+
+- 原版 Torcherino：Moze_Intel、sci4me、NinjaPhenix、LukeGrahamLandry
+- 本修改版：Extra_RawStyle
+- 原版与修改版均按 **LGPL-3.0** 发布
+- 分发本模组时须同时提供源码（本仓库），并保留 LICENSE 与原作者署名

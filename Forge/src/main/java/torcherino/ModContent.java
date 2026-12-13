@@ -42,6 +42,7 @@ public final class ModContent {
     public static void initialise(IEventBus bus) {
         BLOCKS.register(bus);
         ITEMS.register(bus);
+        ITEMS.register("selector", Selector::new);
         PARTICLE_TYPES.register(bus);
         TILE_ENTITIES.register(bus);
 
@@ -68,7 +69,27 @@ public final class ModContent {
 
 
             Supplier<SimpleParticleType> particleType = () -> new SimpleParticleType(false);
-            PARTICLE_TYPES.register(getPath(tierID, "flame"), particleType);
+            SimpleParticleType flame = particleType.get();
+            PARTICLE_TYPES.register(getPath(tierID, "flame"), () -> flame);
+            if (Set.of("normal", "compressed", "double_compressed").contains(tierID.getPath())) {
+                String path = getPath(tierID, "directed_torcherino");
+                var torch = BLOCKS.register(path, () -> new TorcherinoBlock(BlockBehaviour.Properties.copy(Blocks.TORCH), tierID, flame));
+                var wall = BLOCKS.register("wall_" + path, () -> new WallTorcherinoBlock(BlockBehaviour.Properties.copy(Blocks.WALL_TORCH).dropsLike(torch.get()), tierID, flame));
+                ITEMS.register(path, () -> new StandingAndWallBlockItem(torch.get(), wall.get(), new Item.Properties(), Direction.DOWN) {
+                    @Override
+                    public void appendHoverText(net.minecraft.world.item.ItemStack stack, net.minecraft.world.level.Level level,
+                            java.util.List<net.minecraft.network.chat.Component> lines, net.minecraft.world.item.TooltipFlag flag) {
+                        lines.add(Selector.text("limits", TorcherinoAPI.INSTANCE.getTier(tierID).maxSpeed() * 100));
+                        lines.add(Selector.text("torch_hint"));
+                    }
+                });
+                toBlacklist.add(Torcherino.getRl(path));
+                toBlacklist.add(Torcherino.getRl("wall_" + path));
+                if (FMLLoader.getDist().isClient()) {
+                    ClientHelper.registerCutout(torch);
+                    ClientHelper.registerCutout(wall);
+                }
+            }
 
             Supplier<TorcherinoBlock> standingBlock = BLOCKS.register(torcherinoPath, () -> new TorcherinoBlock(BlockBehaviour.Properties.copy(Blocks.TORCH), tierID, particleType.get()));
             Supplier<WallTorcherinoBlock> wallBlock = BLOCKS.register("wall_" + torcherinoPath, () -> new WallTorcherinoBlock(BlockBehaviour.Properties.copy(Blocks.WALL_TORCH).dropsLike(standingBlock.get()), tierID, particleType.get()));
