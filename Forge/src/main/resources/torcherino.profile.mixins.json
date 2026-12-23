@@ -1,0 +1,8 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "torcherino.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["RecipeProfileMixin", "LookupProfileMixin", "IngredientProfileMixin", "CraftingProfileMixin"],
+  "injectors": { "defaultRequire": 0 }
+}

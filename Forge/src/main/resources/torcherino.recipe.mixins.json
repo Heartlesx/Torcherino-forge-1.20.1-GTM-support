@@ -1,0 +1,9 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "torcherino.recipe.mixin",
+  "plugin": "torcherino.recipe.RecipeMixinPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["RecipeSearchMixin"],
+  "injectors": { "defaultRequire": 0 }
+}

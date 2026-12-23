@@ -25,6 +25,7 @@ import torcherino.api.Tier;
 import torcherino.api.TierSupplier;
 import torcherino.api.TorcherinoAPI;
 import torcherino.compat.GTCEuCompat;
+import torcherino.compat.TorchProfile;
 import torcherino.config.Config;
 import torcherino.platform.NetworkUtils;
 
@@ -132,24 +133,26 @@ public class TorcherinoBlockEntity extends BlockEntity implements Nameable, Tier
             if (blockEntity.isRemoved() || TorcherinoAPI.INSTANCE.isBlockEntityBlacklisted(blockEntity.getType()) || ticker == null) {
                 return;
             }
-            for (int i = 0; i < speed; i++) {
-                if (blockEntity.isRemoved()) {
-                    break;
+            // The block entity type is fixed for this loop. Only GT machines need per-tick compatibility checks.
+            boolean gtMachine = GTCEuCompat.isMachine(blockEntity);
+            TorchProfile.Target target = null;
+            if (gtMachine && TorchProfile.active()) {
+                target = TorchProfile.beginTarget(blockEntity, BuiltInRegistries.BLOCK.getKey(block).toString(), speed);
+                if (target.location == null) {
+                    target.location = level.dimension().location() + " " + pos.toShortString();
                 }
-                if (tickGtceuRecipe(blockEntity)) {
-                    continue;
-                }
-                ticker.tick(level, pos, blockState, blockEntity);
             }
+            for (int remaining = speed; remaining > 0 && !blockEntity.isRemoved();) {
+                int handled = gtMachine ? GTCEuCompat.tick(blockEntity, remaining, target) : 0;
+                if (handled == 0) {
+                    if (target != null) target.fallbacks++;
+                    ticker.tick(level, pos, blockState, blockEntity);
+                    handled = 1;
+                }
+                remaining -= handled;
+            }
+            if (target != null) target.end();
         }
-    }
-
-    /**
-     * Advance GTCEu machines without ticking the whole machine, which would consume EU again.
-     * The GTCEu-specific logic lives in {@link GTCEuCompat} so it stays optional at runtime.
-     */
-    private static boolean tickGtceuRecipe(BlockEntity blockEntity) {
-        return GTCEuCompat.tick(blockEntity);
     }
 
     public boolean readClientData(int xRange, int zRange, int yRange, int speed, int redstoneMode) {

@@ -90,75 +90,95 @@ public final class GTCEuCompat {
     private GTCEuCompat() {
     }
 
-    /**
-     * 替代原先 {@code TorcherinoBlockEntity.tickGtceuRecipe} 的入口。
-     *
-     * @param blockEntity 被加速的方块实体（Object 以保持零 MC 编译依赖，运行期是 BlockEntity）
-     * @return true 表示已接管本次额外 tick（不要再执行整机 tick）
-     */
+    /** Implemented only when the optional Forge recipe optimization is active. */
+    public interface AcceleratedLogic {
+        void torcherino$markAccelerated(Object blockEntity);
+    }
+
+    public static boolean isMachine(Object blockEntity) {
+        return MACHINE_BLOCK_ENTITY != null && MACHINE_BLOCK_ENTITY.isInstance(blockEntity);
+    }
+
     public static boolean tick(Object blockEntity) {
+        return tick(blockEntity, 1) != 0;
+    }
+
+    /** 返回接管的额外次数。零表示调用一次原 ticker 后重新判断。 */
+    public static int tick(Object blockEntity, int remaining) {
+        return tick(blockEntity, remaining, null);
+    }
+
+    public static int tick(Object blockEntity, int remaining, TorchProfile.Target target) {
         if (MACHINE_BLOCK_ENTITY == null || GET_META_MACHINE == null || RECIPE_LOGIC == null
                 || !MACHINE_BLOCK_ENTITY.isInstance(blockEntity)) {
-            return false;
+            return 0;
         }
         try {
             Object machine = GET_META_MACHINE.invoke(blockEntity);
             if (machine == null) {
-                return true; // 机器尚未加载：跳过额外 tick
+                return remaining; // 机器尚未加载：跳过额外 tick
             }
             MachineMeta meta = machineMeta(machine.getClass());
             if (meta == null) {
-                logOnce("no-get-logic:" + machine.getClass().getName(),
-                        "no getRecipeLogic on " + machine.getClass().getName());
-                return false;
+                return 0;
             }
             Object recipeLogic = meta.getRecipeLogic.invoke(machine);
             if (recipeLogic == null) {
                 logOnce("no-logic:" + machine.getClass().getName(),
                         "no recipe logic on " + machine.getClass().getName());
-                return false;
+                return 0;
+            }
+            if (target != null) target.track(recipeLogic);
+            if (recipeLogic instanceof AcceleratedLogic accelerated && remaining > 0) {
+                accelerated.torcherino$markAccelerated(blockEntity);
             }
             LogicAccess access = logicAccess(recipeLogic.getClass());
             if (access == null) {
                 logOnce("no-access:" + recipeLogic.getClass().getName(),
                         "falling back for " + recipeLogic.getClass().getName() + ": layout not recognized");
-                return false;
+                return 0;
+            }
+            if (!access.batchSafe) {
+                remaining = 1;
             }
             if (!access.isWorking(recipeLogic)) {
-                return true; // 未运行：跳过额外 tick，等正常 tick 处理
+                return remaining; // 未运行：跳过额外 tick，等正常 tick 处理
             }
             if (isGenerator(machine)) {
-                return boostEnergyOutput(machine, recipeLogic, access);
+                return boostEnergyOutput(machine, recipeLogic, access) ? 1 : 0;
             }
             if (!access.standardProgress) {
                 logOnce("custom-progress:" + recipeLogic.getClass().getName(),
                         "falling back for " + recipeLogic.getClass().getName() + ": custom recipe progress");
-                return false; // 自定义推进逻辑：维持原版完整 tick
+                return 0; // 自定义推进逻辑：维持原版完整 tick
             }
             if (STEAM_BOILER != null && STEAM_BOILER.isInstance(machine)) {
-                return boostSteamOutput(machine);
+                return boostSteamOutput(machine) ? 1 : 0;
             }
             if (!hasEnergyContainer(machine) && !isSteamProcessor(machine)) {
                 logOnce("no-energy:" + machine.getClass().getName(),
                         "falling back for " + machine.getClass().getName() + ": no energy container");
-                return false; // 大锅炉、蒸汽矿机、炭窑等：完整 tick，燃料与产出同倍率
+                return 0; // 大锅炉、蒸汽矿机、炭窑等：完整 tick，燃料与产出同倍率
             }
             int maxProgress = access.getMaxProgress(recipeLogic);
             if (maxProgress <= 0) {
-                return true; // 没有有效配方
+                return remaining; // 没有有效配方
             }
             int progress = access.getProgress(recipeLogic);
             if (progress < maxProgress) {
                 // 留到 maxProgress，让真实 tick 去触发 onRecipeFinish 并产出物品，
                 // 避免这里直接完成导致产物/结算重复或跳过。
-                access.setProgress(recipeLogic, Math.min(progress + 1, maxProgress));
+                access.setProgress(recipeLogic, (int) Math.min((long) progress + remaining, maxProgress));
             }
-            logOnce("advance:" + recipeLogic.getClass().getName(),
-                    "progress acceleration active for " + recipeLogic.getClass().getName());
-            return true;
+            if (!access.advanceLogged) {
+                logOnce("advance:" + recipeLogic.getClass().getName(),
+                        "progress acceleration active for " + recipeLogic.getClass().getName());
+                access.advanceLogged = true;
+            }
+            return remaining;
         } catch (Throwable failure) {
             logOnce("error:" + failure.getClass().getName(), "reflection failure: " + failure);
-            return false; // 反射失败：维持原版行为
+            return 0; // 反射失败：维持原版行为
         }
     }
 
@@ -312,6 +332,9 @@ public final class GTCEuCompat {
             Object created = method == null || method.getParameterCount() != 0 ? UNSUPPORTED : new MachineMeta(method);
             Object raced = GET_LOGIC_CACHE.putIfAbsent(machineClass, created);
             cached = raced != null ? raced : created;
+            if (cached == UNSUPPORTED) {
+                logOnce("no-get-logic:" + machineClass.getName(), "no getRecipeLogic on " + machineClass.getName());
+            }
         }
         return cached == UNSUPPORTED ? null : (MachineMeta) cached;
     }
@@ -475,6 +498,8 @@ public final class GTCEuCompat {
         final Method handleTickRecipeIO;
         /** handleRecipeWorking() 未被具体类覆盖时，才是标准的每 tick 推进。 */
         final boolean standardProgress;
+        final boolean batchSafe;
+        volatile boolean advanceLogged;
 
         private LogicAccess(Method isWorking, Method getProgress, Method setProgress, Method getMaxProgress,
                             Method getLastRecipe, Method handleTickRecipeIO, boolean standardProgress) {
@@ -485,6 +510,11 @@ public final class GTCEuCompat {
             this.getLastRecipe = getLastRecipe;
             this.handleTickRecipeIO = handleTickRecipeIO;
             this.standardProgress = standardProgress;
+            // 附属模组覆写进度访问时，逐次调用以保留其副作用。
+            this.batchSafe = standardProgress && RECIPE_LOGIC_NAME.equals(isWorking.getDeclaringClass().getName())
+                    && getProgress.getDeclaringClass() == RECIPE_LOGIC
+                    && setProgress.getDeclaringClass() == RECIPE_LOGIC
+                    && getMaxProgress.getDeclaringClass() == RECIPE_LOGIC;
         }
 
         static LogicAccess create(Class<?> logicClass) {

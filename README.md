@@ -14,13 +14,14 @@
 | 修改者 | Extra_RawStyle |
 | 基于 | [LukeGrahamLandry/Torcherino](https://github.com/LukeGrahamLandry/Torcherino) 1.20.1 分支 |
 | 首次修改 | 2026-08-11 |
-| 最近更新 | 2026-12-13（v20.2.2） |
+| 最近更新 | 2026-12-23（20.2.3-test.8） |
 
 主要改动：
 
 1. **GT 兼容层**（`torcherino/compat/GTCEuCompat.java`）：加速 GT 机器时只推进配方进度，EU 消耗保持 1x；发电机燃料消耗保持 1x；流体钻机退还额外 EU。
 2. **范围自定义**（20.1.x）：设置界面可独立调整速度与 X / Z / Y 范围；潜行右键显示范围框 5 秒。
 3. **定向加速**（20.2.x）：新增三档定向火把与「加速目标选择工具」，只加速手动选中的方块。
+4. **GT 大单优化与线框透视修复**（20.2.3-test.1～test.8）：大型组装厂、大型固化阵列、大型转底炉在单次配方搜索内跳过同一配方对象的重复失败匹配；修复选择工具按住 Shift 与潜行范围框线框不能稳定隔墙显示的问题。
 
 完整改动见本仓库的提交记录。
 
@@ -52,14 +53,14 @@
 - 三档：定向 / 压缩定向 / 二重压缩定向，速度上限 400% / 3600% / 32400%
 - 只加速选中的方块，同维度、每轴半径 64 格
 - 初始速度 0%，用「加速目标选择工具」绑定目标
-- 选择工具：潜行右键单选；批量键（默认左 Ctrl）一次最多选 64 个六面相邻、同种方块
+- 选择工具：潜行右键单选；批量键（默认左 Ctrl）一次最多选 64 个六面相邻、同种方块；按住 Shift 时目标线框可隔墙透视
 - 管理界面：查看 / 搜索 / 翻页 / 移除 / 清空
 - 定向火把与选择工具**无配方**，仅创造模式获取
 
 ## 安装
 
 1. Minecraft 1.20.1 + Forge 47.x
-2. 把 `dist/Torcherino-forge-1.20.1-20.2.2-directed-GT特供.jar` 放进 `mods/`
+2. 把 `dist/Torcherino-forge-1.20.1-20.2.3-test.8.jar` 放进 `mods/`
 3. **不要**和原版 Torcherino 同时安装（modid 相同，均为 `torcherino`）
 4. GTCEu / GTM 为可选依赖；客户端与服务端都要安装本模组
 
@@ -88,6 +89,7 @@ Settings should be the same on the client and server as they are not synced.
 - `blacklisted_blockentities` (list): identifiers of block entities that should not be sped up
 - `online_mode` (string): When set to ONLINE, Torcherinos only run its owner is currently online. If set to RESTART then Torcherinos will run for anyone who has logged in since the server started. Any value allows them to run whenever their chunk is loaded.
 - `tiers` (list): additional tiers of torcherino to register.
+- `config/torcherino-recipe.toml`（可选 GT 配方重复匹配优化）：默认 `enableGTRecipeOptimization = true`；改为 `false` 并完全重启即可关闭，用于回退对照。
 
 ## 环境
 

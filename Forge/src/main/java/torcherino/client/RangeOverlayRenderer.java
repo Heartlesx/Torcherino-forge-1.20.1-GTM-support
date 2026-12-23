@@ -1,5 +1,6 @@
 package torcherino.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -38,7 +39,7 @@ public final class RangeOverlayRenderer extends RenderStateShard {
     private static final float GREEN = 1.0F;
     private static final float BLUE = 0.33F;
 
-    // Depth test "always" + no depth write: the outline is visible through blocks, like the 1.12.2 version.
+    // Explicit RenderSystem.disableDepthTest() at batch flush + no depth write: visible through blocks, like 1.12.2.
     private static final RenderStateShard.DepthTestStateShard NO_DEPTH_TEST =
             new RenderStateShard.DepthTestStateShard("always", GL11.GL_ALWAYS);
     private static final RenderStateShard.WriteMaskStateShard COLOR_ONLY =
@@ -97,7 +98,13 @@ public final class RangeOverlayRenderer extends RenderStateShard {
             LevelRenderer.renderLineBox(pose, lines, box, changed ? 1 : 0.12F,
                     changed && base.get(i) ? 0.1F : 1, 0.12F, 1);
         }
+        // DepthTestStateShard("always", 519) leaves depth test unchanged: toggle it explicitly around the flush.
+        if (type == THROUGH) RenderSystem.disableDepthTest();
         buffers.endBatch(type);
+        if (type == THROUGH) {
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+        }
         pose.popPose();
     }
 
@@ -152,7 +159,10 @@ public final class RangeOverlayRenderer extends RenderStateShard {
 
         MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         LevelRenderer.renderLineBox(poseStack, buffers.getBuffer(LINES), x0, y0, z0, x1, y1, z1, RED, GREEN, BLUE, 1.0F);
-        buffers.endBatch();
+        RenderSystem.disableDepthTest();
+        buffers.endBatch(LINES);
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthFunc(GL11.GL_LEQUAL);
 
         poseStack.popPose();
     }

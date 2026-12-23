@@ -81,6 +81,10 @@ processResources {
 }
 
 
+jar {
+    manifest.attributes('MixinConfigs': 'torcherino.profile.mixins.json,torcherino.recipe.mixins.json')
+}
+
 jar.finalizedBy('reobfJar')
 
 publishing {
@@ -97,6 +101,10 @@ publishing {
             url "file://" + System.getenv("local_maven")
         }
     }
+}
+
+tasks.withType(Javadoc).configureEach {
+    options.encoding = 'UTF-8'
 }
 
 tasks.withType(JavaCompile).configureEach {
