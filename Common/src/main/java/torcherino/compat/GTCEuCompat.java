@@ -3,11 +3,13 @@ package torcherino.compat;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -22,6 +24,10 @@ import java.util.concurrent.ConcurrentHashMap;
  *       （原版每 10 tick 产一次，这里补它的 1/10），水仍由真实 tick 按原速消耗。</li>
  *   <li>蒸汽加工机（SimpleSteamMachine 的低/高压机、SteamParallelMultiblockMachine）：与耗能机器一样
  *       只推进度，蒸汽由 SteamEnergyRecipeHandler 在真实 tick 里按原速消耗（蒸汽 1x）。</li>
+ *   <li>算力配方（GTRecipe.data 的 {@code duration_is_total_cwu}，如 SOG 的量子站）：
+ *       把额外次数登记为一次性的 pending 扩展，由真实 tick 的 before/after 钩子消费；
+ *       只按真实 tick 的原生进度增量放大，并把额外次数限制在
+ *       ceil((maxProgress-progress)/delta) 内，按每步输入 EU 扣费，未能生效时尽力退回已扣费用。</li>
  *   <li>自定义推进逻辑、蒸汽矿机、没有能量容器的其他机器（大锅炉等）：回退完整 tick。</li>
  *   <li>其他方块实体、无配方逻辑、反射失败：回退完整 tick。</li>
  * </ul>
@@ -34,6 +40,12 @@ import java.util.concurrent.ConcurrentHashMap;
  *       由 {@code handleTickRecipeIO(recipe, IO.OUT)} 推进能量容器；燃料在 setupRecipe 时消耗。</li>
  *   <li>没有 FuelRecipeLogic / EnergyContainerHandler；单方块发电机是 SimpleGeneratorMachine
  *       （isEnergyEmitter），多方块是 WorkableElectricMultiblockMachine（isGenerator + energyContainer 字段）。</li>
+ *   <li>算力配方：GTRecipeBuilder.totalCWU() 把 {@code duration_is_total_cwu=true} 写进
+ *       GTRecipe.data，并把 duration 设为 totalCWU。tick 时
+ *       NotifiableComputationContainer.handleRecipeInner(IN) 先对 RecipeLogic.progress
+ *       做 {@code --progress; progress += drawn}，drawn 是本 tick 还能借到的 CWU/t
+ *       （上限是该机器实体的计算供给，例如 256）。RecipeLogic.handleRecipeWorking 每 tick
+ *       还会 {@code ++progress}。所以这类配方的进度不是简单 +1，而是由算力结算得出。</li>
  * </ul>
  *
  * <p>全部通过反射访问 GTCEu 类，GTCEu 保持可选依赖。诊断日志前缀 {@code [Torcherino-GTCE]}，
@@ -60,6 +72,11 @@ public final class GTCEuCompat {
     private static final Method GET_META_MACHINE = findMethod(MACHINE_BLOCK_ENTITY, "getMetaMachine");
     private static final Method MATCH_TICK_RECIPE = findStaticMethod(RECIPE_HELPER, "matchTickRecipe", 2);
     private static final Object IO_OUT = enumConstant(IO, "OUT");
+    private static final Object IO_IN = enumConstant(IO, "IN");
+    /** GTRecipe.data 的 CompoundTag；getBoolean/contains 方法名优先查映射名再查 Mojmap 名。 */
+    private static final Class<?> COMPOUND_TAG = loadClass("net.minecraft.nbt.CompoundTag");
+    /** 运行时是 SRG 名，开发环境是 Mojmap 名；两种都试。 */
+    private static final Method GET_BOOLEAN = findMethodAnyName(COMPOUND_TAG, new String[]{"m_128471_", "getBoolean"}, String.class);
 
     private static final Method GET_TOTAL_STEAM_OUTPUT = findMethod(STEAM_BOILER, "getTotalSteamOutput");
     private static final Method GET_CURRENT_TEMPERATURE = findMethod(STEAM_BOILER, "getCurrentTemperature");
@@ -86,6 +103,11 @@ public final class GTCEuCompat {
     private static final Map<Class<?>, Object> CONTAINER_FIELD_CACHE = new ConcurrentHashMap<>();
 
     private static final Set<String> LOGGED = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+
+    /** Weak logic → one-shot pending CWU extras; guarded by synchronized (CWU_PENDING). */
+    private static final Map<Object, CwuPending> CWU_PENDING = new WeakHashMap<>();
+    /** Weak logic → pending whose native tick baseline was captured by cwuBefore. */
+    private static final Map<Object, CwuPending> CWU_CAPTURED = new WeakHashMap<>();
 
     private GTCEuCompat() {
     }
@@ -160,6 +182,10 @@ public final class GTCEuCompat {
                         "falling back for " + machine.getClass().getName() + ": no energy container");
                 return 0; // 大锅炉、蒸汽矿机、炭窑等：完整 tick，燃料与产出同倍率
             }
+            Object recipe = access.getLastRecipe(recipeLogic);
+            if (isCwuRecipe(recipe)) {
+                return accelerateCwuRecipe(machine, recipeLogic, recipe, access, remaining);
+            }
             int maxProgress = access.getMaxProgress(recipeLogic);
             if (maxProgress <= 0) {
                 return remaining; // 没有有效配方
@@ -179,6 +205,211 @@ public final class GTCEuCompat {
         } catch (Throwable failure) {
             logOnce("error:" + failure.getClass().getName(), "reflection failure: " + failure);
             return 0; // 反射失败：维持原版行为
+        }
+    }
+
+    /**
+     * 配方是否走算力结算（GTRecipeBuilder.totalCWU() 写入的 data 标记）。
+     */
+    private static boolean isCwuRecipe(Object recipe) {
+        if (recipe == null || GET_BOOLEAN == null) {
+            return false;
+        }
+        try {
+            Field dataField = findField(recipe.getClass(), "data");
+            if (dataField == null) {
+                return false;
+            }
+            Object data = dataField.get(recipe);
+            if (data == null || COMPOUND_TAG == null || !COMPOUND_TAG.isInstance(data)) {
+                return false;
+            }
+            return (Boolean) GET_BOOLEAN.invoke(data, "duration_is_total_cwu");
+        } catch (Throwable failure) {
+            return false;
+        }
+    }
+
+    /**
+     * CWU recipe acceleration: do not touch IO here. Register a one-shot pending extra-tick
+     * count keyed weakly by the recipe logic (together with the same recipe and a weak
+     * reference to the machine) and always return {@code remaining}. The real recipe tick's
+     * before/after hooks consume the pending count, scale the native progress delta and charge
+     * EU per extra step.
+     */
+    private static int accelerateCwuRecipe(Object machine, Object recipeLogic, Object recipe, LogicAccess access, int remaining) throws Exception {
+        if (machine != null && recipeLogic != null && recipe != null && remaining > 0) {
+            synchronized (CWU_PENDING) {
+                CWU_PENDING.put(recipeLogic, new CwuPending(recipe, machine, remaining));
+            }
+        }
+        return remaining;
+    }
+
+    /** Record the progress before the native recipe tick for a pending CWU acceleration. */
+    public static void cwuBefore(Object logic) {
+        if (logic == null) {
+            return;
+        }
+        try {
+            synchronized (CWU_PENDING) {
+                CwuPending pending = CWU_PENDING.get(logic);
+                if (pending == null) {
+                    return;
+                }
+                LogicAccess access = logicAccess(logic.getClass());
+                if (access == null) {
+                    return;
+                }
+                pending.progressBefore = access.getProgress(logic);
+                pending.captured = true;
+                CWU_CAPTURED.put(logic, pending);
+            }
+        } catch (Throwable failure) {
+            // Fail closed: without a captured baseline no extra progress is granted.
+        }
+    }
+
+    /**
+     * Consume a pending CWU acceleration once after the native recipe tick. Extras are only
+     * granted when the logic is still working on the same recipe and native progress actually
+     * increased. Progress is advanced by {@code nativeDelta * extras} (clamped to maxProgress),
+     * and EU is charged per extra step using the recipe's input EU. Any missing reflection
+     * handle, unaffordable cost or mismatched signed charge fails closed.
+     */
+    public static void cwuAfter(Object logic) {
+        if (logic == null) {
+            return;
+        }
+        CwuPending pending;
+        synchronized (CWU_PENDING) {
+            CwuPending captured = CWU_CAPTURED.remove(logic);
+            pending = CWU_PENDING.remove(logic);
+            if (pending == null || pending != captured) {
+                return;
+            }
+        }
+        if (!pending.captured || pending.extras <= 0) {
+            return;
+        }
+        try {
+            Object machine = pending.machine.get();
+            if (machine == null) {
+                return;
+            }
+            LogicAccess access = logicAccess(logic.getClass());
+            if (access == null || !access.isWorking(logic)) {
+                return;
+            }
+            Object recipe = access.getLastRecipe(logic);
+            if (recipe == null || recipe != pending.recipe) {
+                return;
+            }
+            int maxProgress = access.getMaxProgress(logic);
+            int progress = access.getProgress(logic);
+            long delta = (long) progress - pending.progressBefore;
+            if (delta <= 0 || maxProgress <= 0 || progress >= maxProgress) {
+                return;
+            }
+            Method getInputEUt = findMethodByNameAndArity(recipe.getClass(), "getInputEUt", 0);
+            if (getInputEUt == null) {
+                return;
+            }
+            Object inputEUt = getInputEUt.invoke(recipe);
+            if (inputEUt == null) {
+                return;
+            }
+            Method voltageMethod = findMethodByNameAndArity(inputEUt.getClass(), "voltage", 0);
+            Method amperageMethod = findMethodByNameAndArity(inputEUt.getClass(), "amperage", 0);
+            if (voltageMethod == null || amperageMethod == null) {
+                return;
+            }
+            long voltage = ((Number) voltageMethod.invoke(inputEUt)).longValue();
+            long amperage = ((Number) amperageMethod.invoke(inputEUt)).longValue();
+            if (voltage < 0 || amperage < 0) {
+                return;
+            }
+            long costPerStep;
+            try {
+                costPerStep = Math.multiplyExact(voltage, amperage);
+            } catch (ArithmeticException overflow) {
+                return;
+            }
+            Method getEnergyContainer = findMethodByNameAndArity(machine.getClass(), "getEnergyContainer", 0);
+            if (getEnergyContainer == null) {
+                return;
+            }
+            Object container = getEnergyContainer.invoke(machine);
+            if (container == null) {
+                return;
+            }
+            Method getEnergyStored = findMethodByNameAndArity(container.getClass(), "getEnergyStored", 0);
+            Method changeEnergy = findMethodByNameAndArity(container.getClass(), "changeEnergy", 1);
+            if (getEnergyStored == null || changeEnergy == null) {
+                return;
+            }
+            long stored = ((Number) getEnergyStored.invoke(container)).longValue();
+            if (stored < 0) {
+                return;
+            }
+            long extras = pending.extras;
+            if (costPerStep > 0) {
+                long affordable = stored / costPerStep;
+                if (affordable < extras) {
+                    extras = affordable;
+                }
+            }
+            if (extras <= 0) {
+                return;
+            }
+            long remainingProgress = (long) maxProgress - progress;
+            long stepsToFinish = (remainingProgress + delta - 1L) / delta;
+            if (stepsToFinish < extras) {
+                extras = stepsToFinish;
+            }
+            if (extras <= 0) {
+                return;
+            }
+            long cost = costPerStep * extras;
+            long returned = ((Number) changeEnergy.invoke(container, -cost)).longValue();
+            if (returned != -cost) {
+                refundSignedDebit(container, changeEnergy, returned);
+                return;
+            }
+            long added = delta * extras;
+            long target = (long) progress + added;
+            if (target > maxProgress) {
+                target = maxProgress;
+            }
+            if (target <= progress) {
+                refundSignedDebit(container, changeEnergy, -cost);
+                return;
+            }
+            long granted = target - progress;
+            try {
+                access.setProgress(logic, (int) target);
+            } catch (Throwable failure) {
+                refundSignedDebit(container, changeEnergy, -cost);
+                throw failure;
+            }
+            logOnce("cwu-bonus:" + logic.getClass().getName(),
+                    "CWU acceleration active for " + logic.getClass().getName()
+                            + " (+" + granted + " progress, " + extras + " extra ticks)");
+        } catch (Throwable failure) {
+            logOnce("cwu-error:" + logic.getClass().getName() + ":" + failure.getClass().getName(),
+                    "CWU acceleration failed for " + logic.getClass().getName() + ": " + failure);
+        }
+    }
+
+    /** Best effort refund of a signed debit when the extra progress is not granted. */
+    private static void refundSignedDebit(Object container, Method changeEnergy, long signedDebit) {
+        if (signedDebit >= 0) {
+            return;
+        }
+        try {
+            changeEnergy.invoke(container, -signedDebit);
+        } catch (Throwable ignored) {
+            // Refund is best effort; the caller already fails closed on the bonus.
         }
     }
 
@@ -434,6 +665,17 @@ public final class GTCEuCompat {
         return null;
     }
 
+    /** Try any of the candidate names (SRG first, then Mojmap). */
+    private static Method findMethodAnyName(Class<?> type, String[] names, Class<?>... parameterTypes) {
+        for (String name : names) {
+            Method method = findMethodWithParams(type, name, parameterTypes);
+            if (method != null) {
+                return method;
+            }
+        }
+        return null;
+    }
+
     private static Method findMethodByNameAndArity(Class<?> type, String name, int arity) {
         if (type == null) {
             return null;
@@ -485,6 +727,21 @@ public final class GTCEuCompat {
 
         MachineMeta(Method getRecipeLogic) {
             this.getRecipeLogic = getRecipeLogic;
+        }
+    }
+
+    /** One-shot pending CWU acceleration tied to a single native recipe tick. */
+    private static final class CwuPending {
+        final Object recipe;
+        final WeakReference<Object> machine;
+        final int extras;
+        int progressBefore;
+        boolean captured;
+
+        CwuPending(Object recipe, Object machine, int extras) {
+            this.recipe = recipe;
+            this.machine = new WeakReference<>(machine);
+            this.extras = extras;
         }
     }
 

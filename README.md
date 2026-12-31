@@ -1,7 +1,7 @@
 # Torcherino — GregTech 特供版（Forge 1.20.1）
 
 [Torcherino](https://github.com/LukeGrahamLandry/Torcherino) 的非官方修改版，由 **Extra_RawStyle** 维护。
-可以加速 GregTech 机器（GTCEu / GregTech Modern），但**不会**因为额外 tick 让机器额外耗电，避免电网被抽干。
+支持 GregTech 机器（GTCEu / GregTech Modern）加速。普通加工配方保持原有耗电，算力配方按额外推进的步数扣电。
 
 > **非官方版本（unofficial fork）**：本仓库与原作者无隶属关系，也未经其背书。
 > 本项目按 **GNU Lesser General Public License v3（LGPL-3.0）** 发布，许可证全文见 [LICENSE](LICENSE)。
@@ -14,11 +14,11 @@
 | 修改者 | Extra_RawStyle |
 | 基于 | [LukeGrahamLandry/Torcherino](https://github.com/LukeGrahamLandry/Torcherino) 1.20.1 分支 |
 | 首次修改 | 2026-08-11 |
-| 最近更新 | 2026-12-23（20.2.3-test.8） |
+| 最近更新 | 2026-12-31（20.2.5） |
 
 主要改动：
 
-1. **GT 兼容层**（`torcherino/compat/GTCEuCompat.java`）：加速 GT 机器时只推进配方进度，EU 消耗保持 1x；发电机燃料消耗保持 1x；流体钻机退还额外 EU。
+1. **GT 兼容层**（`torcherino/compat/GTCEuCompat.java`）：加速 GT 普通加工机器时只推进配方进度，EU 消耗保持 1x；发电机燃料消耗保持 1x；流体钻机退还额外 EU。
 2. **范围自定义**（20.1.x）：设置界面可独立调整速度与 X / Z / Y 范围；潜行右键显示范围框 5 秒。
 3. **定向加速**（20.2.x）：新增三档定向火把与「加速目标选择工具」，只加速手动选中的方块。
 4. **GT 大单优化与线框透视修复**（20.2.3-test.1～test.8）：大型组装厂、大型固化阵列、大型转底炉在单次配方搜索内跳过同一配方对象的重复失败匹配；修复选择工具按住 Shift 与潜行范围框线框不能稳定隔墙显示的问题。
@@ -31,7 +31,8 @@
 
 | 对象 | 行为 |
 |---|---|
-| GT 加工机器（耗电） | 配方进度按速度倍率推进，EU 消耗保持 1x |
+| GT 普通加工机器（耗电） | 配方进度按速度倍率推进，EU 消耗保持 1x |
+| 算力配方（GTCEu 7.4.1，totalCWU） | 达到最低算力要求后，按实际获得的算力加速。额外进度耗电，不额外消耗算力 |
 | GT 发电机 | 燃料消耗保持 1x，发电按速度倍率提升 |
 | 大型流体钻机 | 保留自身行为，额外 tick 多扣的 EU 退还 → 净消耗 1x |
 | 锅炉 / 研究站等自定义逻辑机器 | 保持原版加速行为（完整 tick 加速） |
@@ -60,7 +61,7 @@
 ## 安装
 
 1. Minecraft 1.20.1 + Forge 47.x
-2. 把 `dist/Torcherino-forge-1.20.1-20.2.3-test.8.jar` 放进 `mods/`
+2. 把 `dist/Torcherino-forge-1.20.1-20.2.5.jar` 放进 `mods/`，启动游戏前确认只保留这一个 Torcherino 版本。
 3. **不要**和原版 Torcherino 同时安装（modid 相同，均为 `torcherino`）
 4. GTCEu / GTM 为可选依赖；客户端与服务端都要安装本模组
 

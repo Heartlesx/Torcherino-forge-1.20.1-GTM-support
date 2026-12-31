@@ -4,6 +4,6 @@
   "package": "torcherino.recipe.mixin",
   "plugin": "torcherino.recipe.RecipeMixinPlugin",
   "compatibilityLevel": "JAVA_17",
-  "mixins": ["RecipeSearchMixin"],
+  "mixins": ["RecipeSearchMixin", "CwuMixin"],
   "injectors": { "defaultRequire": 0 }
 }

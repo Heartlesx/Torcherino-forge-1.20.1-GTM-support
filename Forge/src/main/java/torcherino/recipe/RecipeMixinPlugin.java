@@ -31,6 +31,18 @@ public final class RecipeMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String target, String mixin) {
+        if (mixin.equals("CwuMixin") || mixin.endsWith(".CwuMixin")) {
+            try {
+                var gt = LoadingModList.get().getMods().stream()
+                        .filter(mod -> mod.getModId().equals("gtceu")).findFirst().orElse(null);
+                boolean eligible = gt != null && "7.4.1".equals(gt.getVersion().toString());
+                LOG.log(System.Logger.Level.INFO, "Torcherino GT Cwu mixin eligible: " + eligible);
+                return eligible;
+            } catch (Exception | LinkageError failure) {
+                LOG.log(System.Logger.Level.WARNING, "Skipping Torcherino GT Cwu mixin", failure);
+                return false;
+            }
+        }
         if (!TARGET.equals(target)) return false;
         try {
             var gt = LoadingModList.get().getMods().stream()
